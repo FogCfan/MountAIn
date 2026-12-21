@@ -1,0 +1,52 @@
+# Classifieur d'espèces
+#
+# Classifieur de la chaîne hôte (ResNet-34, 128x128), utilisé pour l'entraînement et les contrôles sur PC.
+# Le classifieur embarqué sur le cœur HE est le MobileNetV2-0.5 à 10 espèces plus « fond » :
+# voir configs/classifier_mobilenetv2.yaml.
+
+model:
+  architecture: resnet34
+  pretrained: true
+  dropout: 0.30
+
+# Taille d'entrée. Doit correspondre exactement à l'in_shape utilisé par la
+# quantification et par l'export C++ — un écart ici casse l'export.
+input_size: 128
+target_input_size: 96     # [POSÉ] objectif embarqué, REQ-106
+
+# Normalisation ImageNet. Partagée par l'entraînement, la calibration PTQ et
+# la vérification : voir mountain.preprocess, qui en est la seule source.
+normalization:
+  mean: [0.485, 0.456, 0.406]
+  std: [0.229, 0.224, 0.225]
+
+training:
+  batch_size: 128         # dimensionné pour 16 Go de VRAM ; stabilise BatchNorm
+  num_workers: 4
+  epochs_head: 6          # phase 1 : chauffe de la tête de classification
+  epochs_full: 44         # phase 2 : fine-tuning complet du backbone
+  lr_head: 1.5e-3
+  lr_backbone: 3.0e-4
+  weight_decay: 1.0e-2
+
+# Construction du dataset — scripts/classifier/build_dataset.py récupère des
+# observations iNaturalist puis recadre les animaux avec le détecteur.
+dataset:
+  species:                # nom de classe -> nom scientifique (requête iNaturalist)
+    blaireau: Meles meles
+    chevreuil: Capreolus capreolus
+    ecureuil: Sciurus vulgaris
+    renard: Vulpes vulpes
+    sanglier: Sus scrofa
+  target_per_class: 650   # ~3250 images recadrées au total
+  val_ratio: 0.15         # 85 % train / 15 % val
+  max_total_minutes: 20.0 # garde-fou sur la durée de collecte
+  crop_conf_threshold: 0.45  # confiance minimale du détecteur pour garder un crop
+  crop_min_box_px: 32     # rejette les animaux trop petits pour être appris
+  crop_margin: 0.10       # marge autour de la boîte, en fraction de sa taille
+  workers: 4
+  user_agent: AidgeWildlife5Species/1.0
+
+# Objectif de performance : REQ-016, top-1 >= 80 % [POSÉ].
+targets:
+  top1_accuracy: 0.80

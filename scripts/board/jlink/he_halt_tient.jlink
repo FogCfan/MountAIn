@@ -1,0 +1,5 @@
+connect
+h
+sleep 75000
+g
+exit

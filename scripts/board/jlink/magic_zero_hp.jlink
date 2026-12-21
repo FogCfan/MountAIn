@@ -1,0 +1,5 @@
+connect
+h
+w4 0x02340000 0
+g
+exit

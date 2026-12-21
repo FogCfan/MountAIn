@@ -1,0 +1,5 @@
+// ATTENTION : ce script ne tient PAS le HE arrêté — le cœur repart à la sortie de J-Link Commander (exit relance le CPU).
+// Pour maintenir le HE arrêté, utiliser he_halt_tient.jlink (sleep 75000 ms avant exit).
+connect
+h
+exit

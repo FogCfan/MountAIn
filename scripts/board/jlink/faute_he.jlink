@@ -1,0 +1,6 @@
+connect
+h
+mem32 0xE000ED28 2
+mem32 0xE000ED38 2
+regs
+exit

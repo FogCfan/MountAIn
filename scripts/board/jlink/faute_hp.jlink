@@ -1,0 +1,7 @@
+connect
+h
+mem32 0xE000ED28 4
+mem32 0xE000EDE4 2
+mem32 0xE000ED2C 1
+mem32 0x200FFDE0 24
+exit

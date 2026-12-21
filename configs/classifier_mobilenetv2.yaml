@@ -1,0 +1,85 @@
+# Classifieur d'espèces MobileNetV2, destiné à la carte (cœur HE, Ethos-U55-128).
+#
+# Ce fichier ne remplace pas configs/classifier.yaml : le ResNet-34 en 128x128 reste le classifieur du pipeline
+# hôte. Celui-ci suit la décision d'équipe et les conventions du SDK du porteur :
+#   * entrée dans [0, 1], sans normalisation ImageNet (mountain.mobilenetv2) ;
+#   * activations ReLU : la quantification d'Aidge refuse le Clip d'un ReLU6 ;
+#   * sortie [1, N, 1, 1].
+# Les valeurs marquées [POSÉ] sont des hypothèses de dimensionnement, pas des mesures.
+
+model:
+  architecture: mobilenetv2_050   # nom timm ; 0.75 et 1.0 dépassent 1 Mo de MRAM (artifacts/u55_profile),
+                                  # et timm n'a pas de poids pré-entraînés en 0.75
+  pretrained: true                # poids ImageNet, licence Apache 2.0 (timm)
+  dropout: 0.2
+
+input_size: 96                    # [POSÉ] REQ-106 ; --size 128 pour comparer
+onnx_opset: 13
+
+# Jeu de données — scripts/classifier/build_dataset_inat.py
+dataset:
+  name: faune                     # dossier data/datasets/inat/<name>/, commun à toutes les listes d'espèces
+  # Liste entraînée par défaut ; --especes NOM en choisit une autre. Une espèce n'est téléchargée qu'une fois :
+  # les listes se partagent les images, et un observateur garde le même ensemble (train, val, test) partout.
+  species_list: alpes10           # depuis le 2026-12-09 ; avant : equipe5
+  species_lists:                  # nom de classe -> nom scientifique exact (iNaturalist)
+    equipe5:                      # les 5 espèces de configs/classes.json
+      blaireau: Meles meles
+      chevreuil: Capreolus capreolus
+      ecureuil: Sciurus vulgaris
+      renard: Vulpes vulpes
+      sanglier: Sus scrofa
+    alpes10:                      # faune de montagne, les 5 espèces de l'équipe comprises
+      blaireau: Meles meles
+      bouquetin: Capra ibex
+      cerf: Cervus elaphus
+      chamois: Rupicapra rupicapra
+      chevreuil: Capreolus capreolus
+      ecureuil: Sciurus vulgaris
+      lievre: Lepus europaeus
+      marmotte: Marmota marmota
+      renard: Vulpes vulpes
+      sanglier: Sus scrofa
+  licences: [cc0, cc-by, cc-by-sa]   # licences libres uniquement ; l'auteur de chaque image est dans sources.csv
+  quality_grade: research
+  skip_dead_and_traces: true      # écarte les observations annotées « mort » ou « trace » (empreinte, crotte, os)
+  max_observations: 3000          # observations parcourues par espèce, au plus
+  photos_per_observation: 2
+  max_per_observer: 10            # observations d'un même observateur, au plus, par espèce
+  target_per_class: 1800          # imagettes gardées par espèce, au plus
+  # Chaque observateur va tout entier dans un seul ensemble : aucune photo d'un même animal ou d'un même lieu
+  # ne se retrouve à la fois dans l'entraînement et dans le test.
+  split: {val: 0.15, test: 0.15, seed: 0}
+  detector: {imgsz: 640, conf: 0.40}   # MDv6-YOLOv10-c officiel, à sa résolution d'origine
+  crop:
+    context: 0.30                 # marge gardée autour de la boîte dans l'image stockée, pour tirer des recadrages
+    stored_size: 192              # côté maximal de l'image stockée
+    min_box_px: 48                # animal trop petit pour être appris : rejeté
+  frames_per_class: 60            # images entières gardées par espèce, pour calibrer le détecteur
+  workers: 24
+  user_agent: mountain-dataset/0.1
+
+# Recadrage vu par le modèle : carré autour de la boîte, mountain.preprocess.square_crop_box
+crop_margin: 0.10
+
+training:
+  batch_size: 128
+  num_workers: 8
+  epochs: 60
+  lr: 2.0e-3
+  weight_decay: 1.0e-2
+  warmup_epochs: 3
+  label_smoothing: 0.1
+  seeds: [0, 1, 2]
+
+# Calibration de la quantification : images d'entraînement, tirées à parts égales par espèce
+calibration:
+  per_class: 40
+  seed: 0
+
+budgets:
+  mram_kib: 1024                  # [POSÉ] REQ-105 : classifieur quantifié <= 1 Mo
+  sram_kib: 512                   # [POSÉ] REQ-103 : arène du classifieur <= 512 Ko
+
+targets:
+  top1_accuracy: 0.80             # [POSÉ] REQ-016
